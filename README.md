@@ -6,8 +6,10 @@ tanpa emoji. Package Android: `web.id.tofulabs.omegles`.
 
 ## Stack
 
-- **UI/logic**: Flutter + Dart, clean architecture
-  (`domain` murni, `data` signaling, `application` controller, `presentation`)
+- **UI/logic**: Flutter + Dart, **MVVM + Clean Architecture**
+  - `presentation/view` + `presentation/viewmodel` (Riverpod Notifier)
+  - `domain/entities` (Freezed), `domain/repositories`, `domain/usecases`
+  - `data/datasources` (WebSocket + Dio), `data/repositories` (impl)
 - **Ekosistem**: Riverpod (state), go_router (routing), Dio (HTTP `/ice`),
   Freezed (model immutable + codegen), flutter_webrtc
 - **WebRTC**: `flutter_webrtc` (kamera/mic asli, offer/answer/ICE)

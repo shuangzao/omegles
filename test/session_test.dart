@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:omegles/features/video_chat/domain/session.dart';
+import 'package:omegles/features/video_chat/domain/entities/session.dart';
 
 void main() {
   group('Filters', () {

@@ -1,6 +1,6 @@
 import 'package:go_router/go_router.dart';
 
-import '../features/video_chat/presentation/video_chat_screen.dart';
+import '../features/video_chat/presentation/view/video_chat_screen.dart';
 
 final appRouter = GoRouter(
   routes: [
