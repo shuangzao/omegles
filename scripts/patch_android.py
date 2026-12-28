@@ -10,8 +10,8 @@ jadi CI (dan dev lokal) men-generate-nya lalu menjalankan skrip ini.
     python3 scripts/patch_android.py
 
 Yang diubah:
-- AndroidManifest: label "Omegles", izin kamera/mic/internet,
-  usesCleartextTraffic (signaling masih ws:// di VPS).
+- AndroidManifest: label "Omegles", izin kamera/mic/internet.
+  Signaling full Cloudflare wss/https, jadi cleartext tidak diizinkan.
 - app/build.gradle.kts: minSdk 24.
 """
 
@@ -37,12 +37,6 @@ def patch_manifest() -> None:
     text = MANIFEST.read_text()
     if 'android:label="Omegles"' not in text:
         text = re.sub(r'android:label="[^"]*"', 'android:label="Omegles"', text, count=1)
-    if "usesCleartextTraffic" not in text:
-        text = text.replace(
-            "<application",
-            '<application\n        android:usesCleartextTraffic="true"',
-            1,
-        )
     missing = [p for p in PERMISSIONS if p not in text]
     if missing:
         tags = "\n".join(
@@ -65,7 +59,7 @@ def main() -> int:
             return 1
     patch_manifest()
     patch_gradle()
-    print("android/ ter-patch: label, izin, cleartext, minSdk 24")
+    print("android/ ter-patch: label, izin, minSdk 24")
     return 0
 
 

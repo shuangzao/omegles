@@ -1,34 +1,24 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../data/signaling_client.dart';
 import '../domain/session.dart';
 
-/// Orkestrasi sesi: kamera/mic, WebRTC peer connection, signaling,
-/// matchmaking, chat, report. UI hanya membaca state ini.
-class VideoChatController extends ChangeNotifier {
-  VideoChatController({SignalingClient? signaling})
-      : _signaling = signaling ?? SignalingClient();
+final videoChatProvider =
+    NotifierProvider<VideoChatController, VideoChatState>(
+  VideoChatController.new,
+);
 
-  final SignalingClient _signaling;
+/// Orkestrasi sesi: kamera/mic, WebRTC peer connection, signaling,
+/// matchmaking, chat, report. State immutable (Freezed) via Riverpod.
+class VideoChatController extends Notifier<VideoChatState> {
+  final _signaling = SignalingClient();
 
   final localRenderer = RTCVideoRenderer();
   final remoteRenderer = RTCVideoRenderer();
-
-  SessionStatus status = SessionStatus.idle;
-  Filters filters = const Filters();
-  Peer? peer;
-  int? online;
-  String? errorMessage;
-  String? notice;
-  bool micOn = true;
-  bool cameraOn = true;
-  bool chatOpen = false;
-  int unreadChat = 0;
-  final List<ChatMessage> messages = [];
 
   MediaStream? _localStream;
   RTCPeerConnection? _peerConnection;
@@ -36,21 +26,33 @@ class VideoChatController extends ChangeNotifier {
   bool _remoteDescriptionSet = false;
   final List<RTCIceCandidate> _pendingCandidates = [];
   DateTime _lastNextAt = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _disposed = false;
 
-  bool get hasLocalPreview => _localStream != null;
-  bool get isBusy =>
-      status == SessionStatus.searching || status == SessionStatus.connected;
+  @override
+  VideoChatState build() {
+    unawaited(localRenderer.initialize());
+    unawaited(remoteRenderer.initialize());
+    ref.onDispose(_dispose);
+    return const VideoChatState();
+  }
 
-  Future<void> init() async {
-    await localRenderer.initialize();
-    await remoteRenderer.initialize();
+  void _dispose() {
+    _wantSession = false;
+    _signaling.disconnect();
+    unawaited(() async {
+      await _closePeerConnection();
+      for (final track in _localStream?.getTracks() ?? []) {
+        await track.stop();
+      }
+      await _localStream?.dispose();
+      await localRenderer.dispose();
+      await remoteRenderer.dispose();
+    }());
   }
 
   // ------------------------------------------------------------- lifecycle
 
   Future<void> start() async {
-    errorMessage = null;
+    state = state.copyWith(errorMessage: null);
     final granted = await _requestPermissions();
     if (!granted) {
       _setError('Izin kamera dan mikrofon dibutuhkan untuk video chat.');
@@ -63,26 +65,28 @@ class VideoChatController extends ChangeNotifier {
       return;
     }
     _wantSession = true;
-    status = SessionStatus.searching;
-    messages.clear();
-    unreadChat = 0;
-    notifyListeners();
+    state = state.copyWith(
+      status: SessionStatus.searching,
+      messages: const [],
+      unreadChat: 0,
+    );
     _connectAndJoin();
   }
 
   Future<void> next() async {
-    if (!isBusy) return;
+    if (!state.isBusy) return;
     final now = DateTime.now();
     if (now.difference(_lastNextAt) < const Duration(milliseconds: 700)) {
       return; // Anti dobel-skip (swipe + tap bersamaan).
     }
     _lastNextAt = now;
     await _closePeerConnection();
-    messages.clear();
-    unreadChat = 0;
-    peer = null;
-    status = SessionStatus.searching;
-    notifyListeners();
+    state = state.copyWith(
+      status: SessionStatus.searching,
+      peer: null,
+      messages: const [],
+      unreadChat: 0,
+    );
     if (_signaling.isConnected) {
       _signaling.send({'type': 'next'});
     } else {
@@ -96,26 +100,27 @@ class VideoChatController extends ChangeNotifier {
       _signaling.send({'type': 'stop'});
     }
     await _closePeerConnection();
-    peer = null;
-    status = SessionStatus.idle;
-    messages.clear();
-    unreadChat = 0;
-    notifyListeners();
+    state = state.copyWith(
+      status: SessionStatus.idle,
+      peer: null,
+      messages: const [],
+      unreadChat: 0,
+    );
   }
 
   Future<void> applyFilters(Filters nextFilters) async {
-    filters = nextFilters;
-    notifyListeners();
-    if (!isBusy) return;
+    state = state.copyWith(filters: nextFilters);
+    if (!state.isBusy) return;
     // Profil di server hanya bisa diganti lewat stop + join ulang.
     await _closePeerConnection();
-    peer = null;
-    messages.clear();
-    status = SessionStatus.searching;
-    notifyListeners();
+    state = state.copyWith(
+      status: SessionStatus.searching,
+      peer: null,
+      messages: const [],
+    );
     if (_signaling.isConnected) {
       _signaling.send({'type': 'stop'});
-      _signaling.send(filters.toJoinMessage());
+      _signaling.send(state.filters.toJoinMessage());
     } else {
       _connectAndJoin();
     }
@@ -125,8 +130,9 @@ class VideoChatController extends ChangeNotifier {
     if (_signaling.isConnected) {
       _signaling.send({'type': 'report', 'reason': reason});
     }
-    notice = 'Laporan terkirim. Mencari partner berikutnya.';
-    notifyListeners();
+    state = state.copyWith(
+      notice: 'Laporan terkirim. Mencari partner berikutnya.',
+    );
     unawaited(next());
   }
 
@@ -149,23 +155,23 @@ class VideoChatController extends ChangeNotifier {
     });
     _localStream = stream;
     localRenderer.srcObject = stream;
-    notifyListeners();
+    state = state.copyWith(hasLocalPreview: true);
   }
 
   void toggleMic() {
-    micOn = !micOn;
+    final micOn = !state.micOn;
     for (final track in _localStream?.getAudioTracks() ?? []) {
       track.enabled = micOn;
     }
-    notifyListeners();
+    state = state.copyWith(micOn: micOn);
   }
 
   void toggleCamera() {
-    cameraOn = !cameraOn;
+    final cameraOn = !state.cameraOn;
     for (final track in _localStream?.getVideoTracks() ?? []) {
       track.enabled = cameraOn;
     }
-    notifyListeners();
+    state = state.copyWith(cameraOn: cameraOn);
   }
 
   Future<void> flipCamera() async {
@@ -174,25 +180,31 @@ class VideoChatController extends ChangeNotifier {
     try {
       await Helper.switchCamera(tracks.first);
     } catch (_) {
-      notice = 'Kamera tidak bisa dibalik di perangkat ini.';
-      notifyListeners();
+      state = state.copyWith(
+        notice: 'Kamera tidak bisa dibalik di perangkat ini.',
+      );
     }
   }
 
   // ------------------------------------------------------------------ chat
 
   void setChatOpen(bool open) {
-    chatOpen = open;
-    if (open) unreadChat = 0;
-    notifyListeners();
+    state = state.copyWith(
+      chatOpen: open,
+      unreadChat: open ? 0 : state.unreadChat,
+    );
   }
 
   void sendChat(String text) {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || status != SessionStatus.connected) return;
+    if (trimmed.isEmpty || state.status != SessionStatus.connected) return;
     _signaling.send({'type': 'chat', 'text': trimmed});
-    messages.add(ChatMessage(text: trimmed, fromMe: true, at: DateTime.now()));
-    notifyListeners();
+    state = state.copyWith(
+      messages: [
+        ...state.messages,
+        ChatMessage(text: trimmed, fromMe: true, at: DateTime.now()),
+      ],
+    );
   }
 
   // ------------------------------------------------------------- signaling
@@ -202,22 +214,22 @@ class VideoChatController extends ChangeNotifier {
       onMessage: _onSignalingMessage,
       onClosed: _onSignalingClosed,
     );
-    _signaling.send(filters.toJoinMessage());
+    _signaling.send(state.filters.toJoinMessage());
   }
 
   void _onSignalingClosed() {
-    if (_disposed || !_wantSession) return;
+    if (!_wantSession) return;
     unawaited(_closePeerConnection());
-    peer = null;
     _setError('Koneksi ke server terputus. Tekan Start untuk coba lagi.');
   }
 
   void _onSignalingMessage(Map<String, dynamic> message) {
     switch (message['type']) {
       case 'waiting':
-        online = (message['online'] as num?)?.toInt();
-        if (_wantSession) status = SessionStatus.searching;
-        notifyListeners();
+        state = state.copyWith(
+          online: (message['online'] as num?)?.toInt(),
+          status: _wantSession ? SessionStatus.searching : state.status,
+        );
       case 'matched':
         unawaited(_onMatched(message));
       case 'signal':
@@ -228,11 +240,13 @@ class VideoChatController extends ChangeNotifier {
       case 'chat':
         final text = message['text'];
         if (text is String && text.isNotEmpty) {
-          messages.add(
-            ChatMessage(text: text, fromMe: false, at: DateTime.now()),
+          state = state.copyWith(
+            messages: [
+              ...state.messages,
+              ChatMessage(text: text, fromMe: false, at: DateTime.now()),
+            ],
+            unreadChat: state.chatOpen ? 0 : state.unreadChat + 1,
           );
-          if (!chatOpen) unreadChat += 1;
-          notifyListeners();
         }
       case 'peer-left':
         unawaited(_onPeerLeft());
@@ -241,8 +255,7 @@ class VideoChatController extends ChangeNotifier {
       case 'error':
         final text = message['message'];
         if (text is String && text.isNotEmpty) {
-          notice = text;
-          notifyListeners();
+          state = state.copyWith(notice: text);
         }
       case 'pong':
         break;
@@ -255,14 +268,15 @@ class VideoChatController extends ChangeNotifier {
     for (final gender in SelfGender.values) {
       if (gender.name == peerInfo?['gender']) peerGender = gender;
     }
-    peer = Peer(
-      countryCode: (peerInfo?['country'] as String?) ?? '',
-      gender: peerGender,
+    state = state.copyWith(
+      status: SessionStatus.connected,
+      peer: Peer(
+        countryCode: (peerInfo?['country'] as String?) ?? '',
+        gender: peerGender,
+      ),
+      messages: const [],
+      unreadChat: 0,
     );
-    status = SessionStatus.connected;
-    messages.clear();
-    unreadChat = 0;
-    notifyListeners();
 
     final iceServers = await SignalingClient.fetchIceServers();
     final pc = await createPeerConnection({
@@ -287,7 +301,8 @@ class VideoChatController extends ChangeNotifier {
     pc.onTrack = (event) {
       if (event.streams.isNotEmpty) {
         remoteRenderer.srcObject = event.streams.first;
-        notifyListeners();
+        // Picu rebuild agar RTCVideoView membaca stream baru.
+        state = state.copyWith();
       }
     };
 
@@ -346,18 +361,23 @@ class VideoChatController extends ChangeNotifier {
 
   Future<void> _onPeerLeft() async {
     await _closePeerConnection();
-    peer = null;
-    messages.clear();
-    unreadChat = 0;
     if (_wantSession) {
       // Partner pergi = otomatis cari partner berikutnya.
-      status = SessionStatus.searching;
-      notice = 'Partner pergi. Mencari partner berikutnya.';
-      notifyListeners();
-      _signaling.send(filters.toJoinMessage());
+      state = state.copyWith(
+        status: SessionStatus.searching,
+        peer: null,
+        messages: const [],
+        unreadChat: 0,
+        notice: 'Partner pergi. Mencari partner berikutnya.',
+      );
+      _signaling.send(state.filters.toJoinMessage());
     } else {
-      status = SessionStatus.idle;
-      notifyListeners();
+      state = state.copyWith(
+        status: SessionStatus.idle,
+        peer: null,
+        messages: const [],
+        unreadChat: 0,
+      );
     }
   }
 
@@ -371,30 +391,15 @@ class VideoChatController extends ChangeNotifier {
   }
 
   void _setError(String message) {
-    status = SessionStatus.error;
-    errorMessage = message;
     _wantSession = false;
-    notifyListeners();
+    state = state.copyWith(
+      status: SessionStatus.error,
+      errorMessage: message,
+      peer: null,
+    );
   }
 
   void clearNotice() {
-    notice = null;
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    _wantSession = false;
-    _signaling.disconnect();
-    unawaited(() async {
-      await _closePeerConnection();
-      for (final track in _localStream?.getTracks() ?? []) {
-        await track.stop();
-      }
-      await _localStream?.dispose();
-      await localRenderer.dispose();
-      await remoteRenderer.dispose();
-    }());
-    super.dispose();
+    state = state.copyWith(notice: null);
   }
 }

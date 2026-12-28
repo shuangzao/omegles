@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -10,86 +11,66 @@ import 'widgets/control_bar.dart';
 import 'widgets/sheets.dart';
 
 /// Layar utama gaya OmeTV: partner di atas, kamu di bawah, full-screen.
-class VideoChatScreen extends StatefulWidget {
+class VideoChatScreen extends ConsumerWidget {
   const VideoChatScreen({super.key});
 
-  @override
-  State<VideoChatScreen> createState() => _VideoChatScreenState();
-}
-
-class _VideoChatScreenState extends State<VideoChatScreen> {
-  final _controller = VideoChatController();
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.init();
-    _controller.addListener(_showNotice);
+  Future<void> _openFilters(
+    BuildContext context,
+    VideoChatController controller,
+    Filters filters,
+  ) async {
+    final result = await showFilterSheet(context, filters);
+    if (result != null) await controller.applyFilters(result);
   }
 
-  void _showNotice() {
-    final notice = _controller.notice;
-    if (notice == null || !mounted) return;
-    _controller.clearNotice();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(notice)));
-  }
-
-  @override
-  void dispose() {
-    _controller.removeListener(_showNotice);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _openFilters() async {
-    final result = await showFilterSheet(context, _controller.filters);
-    if (result != null) await _controller.applyFilters(result);
-  }
-
-  Future<void> _openReport() async {
+  Future<void> _openReport(
+    BuildContext context,
+    VideoChatController controller,
+  ) async {
     final reason = await showReportSheet(context);
-    if (reason != null) _controller.report(reason);
+    if (reason != null) controller.report(reason);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(videoChatProvider.select((s) => s.notice), (_, notice) {
+      if (notice == null) return;
+      ref.read(videoChatProvider.notifier).clearNotice();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(notice)));
+    });
+    final c = ref.watch(videoChatProvider);
+    final controller = ref.read(videoChatProvider.notifier);
     return Scaffold(
       body: SafeArea(
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final c = _controller;
-            return Column(
+        child: Column(
               children: [
                 _Header(online: c.online),
-                Expanded(child: _RemotePanel(controller: c)),
-                _FilterBar(filters: c.filters, onTap: _openFilters),
-                Expanded(child: _LocalPanel(controller: c)),
+                Expanded(child: _RemotePanel(state: c, controller: controller)),
+                _FilterBar(filters: c.filters, onTap: () => _openFilters(context, controller, c.filters)),
+                Expanded(child: _LocalPanel(state: c, controller: controller)),
                 if (c.chatOpen)
                   ChatPanel(
                     messages: c.messages,
-                    onSend: c.sendChat,
-                    onClose: () => c.setChatOpen(false),
+                    onSend: controller.sendChat,
+                    onClose: () => controller.setChatOpen(false),
                   ),
                 ControlBar(
                   status: c.status,
                   micOn: c.micOn,
                   cameraOn: c.cameraOn,
                   unreadChat: c.unreadChat,
-                  onStart: c.start,
-                  onNext: c.next,
-                  onStop: c.stop,
-                  onToggleMic: c.toggleMic,
-                  onToggleCamera: c.toggleCamera,
-                  onFlipCamera: c.flipCamera,
-                  onToggleChat: () => c.setChatOpen(!c.chatOpen),
-                  onReport: _openReport,
+                  onStart: controller.start,
+                  onNext: controller.next,
+                  onStop: controller.stop,
+                  onToggleMic: controller.toggleMic,
+                  onToggleCamera: controller.toggleCamera,
+                  onFlipCamera: controller.flipCamera,
+                  onToggleChat: () => controller.setChatOpen(!c.chatOpen),
+                  onReport: () => _openReport(context, controller),
                 ),
               ],
-            );
-          },
         ),
       ),
     );
@@ -140,19 +121,20 @@ class _Header extends StatelessWidget {
 }
 
 class _RemotePanel extends StatelessWidget {
-  const _RemotePanel({required this.controller});
+  const _RemotePanel({required this.state, required this.controller});
+  final VideoChatState state;
   final VideoChatController controller;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = state;
     return GestureDetector(
-      onTap: c.status == SessionStatus.connected ? c.next : null,
+      onTap: c.status == SessionStatus.connected ? controller.next : null,
       onVerticalDragEnd: (details) {
-        if ((details.primaryVelocity ?? 0) < -300) c.next();
+        if ((details.primaryVelocity ?? 0) < -300) controller.next();
       },
       onHorizontalDragEnd: (details) {
-        if ((details.primaryVelocity ?? 0) < -300) c.next();
+        if ((details.primaryVelocity ?? 0) < -300) controller.next();
       },
       child: Container(
         width: double.infinity,
@@ -162,11 +144,11 @@ class _RemotePanel extends StatelessWidget {
           children: [
             if (c.status == SessionStatus.connected)
               RTCVideoView(
-                c.remoteRenderer,
+                controller.remoteRenderer,
                 objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
               ),
             if (c.status != SessionStatus.connected)
-              _StatusPlaceholder(controller: c),
+              _StatusPlaceholder(state: c),
             if (c.peer != null && c.status == SessionStatus.connected)
               Positioned(
                 left: 12,
@@ -190,12 +172,12 @@ class _RemotePanel extends StatelessWidget {
 }
 
 class _StatusPlaceholder extends StatelessWidget {
-  const _StatusPlaceholder({required this.controller});
-  final VideoChatController controller;
+  const _StatusPlaceholder({required this.state});
+  final VideoChatState state;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = state;
     final (icon, title, subtitle) = switch (c.status) {
       SessionStatus.searching => (
           LucideIcons.loaderCircle,
@@ -295,12 +277,13 @@ class _FilterBar extends StatelessWidget {
 }
 
 class _LocalPanel extends StatelessWidget {
-  const _LocalPanel({required this.controller});
+  const _LocalPanel({required this.state, required this.controller});
+  final VideoChatState state;
   final VideoChatController controller;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = state;
     return Container(
       width: double.infinity,
       color: AppColors.panel,
@@ -309,7 +292,7 @@ class _LocalPanel extends StatelessWidget {
         children: [
           if (c.hasLocalPreview && c.cameraOn)
             RTCVideoView(
-              c.localRenderer,
+              controller.localRenderer,
               mirror: true,
               objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
             )

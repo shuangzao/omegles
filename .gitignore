@@ -10,3 +10,5 @@ android/
 ios/
 *.iml
 .idea/
+*.freezed.dart
+*.g.dart

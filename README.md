@@ -8,11 +8,15 @@ tanpa emoji. Package Android: `web.id.tofulabs.omegles`.
 
 - **UI/logic**: Flutter + Dart, clean architecture
   (`domain` murni, `data` signaling, `application` controller, `presentation`)
+- **Ekosistem**: Riverpod (state), go_router (routing), Dio (HTTP `/ice`),
+  Freezed (model immutable + codegen), flutter_webrtc
 - **WebRTC**: `flutter_webrtc` (kamera/mic asli, offer/answer/ICE)
-- **Signaling/matchmaking**: server Node di VPS Dadan
-  (`ws://109.123.235.168:30043/omeclone-ws`), protokol identik dengan
-  Cloudflare Worker + Durable Object di repo lama `ometv-lynx/signaling/`
-- **ICE**: STUN Cloudflare; TURN bila secret dipasang di signaling
+- **Signaling/matchmaking**: full Cloudflare, tanpa VPS — Worker +
+  Durable Object di `signaling/`
+  (`wss://omegles-signaling.dadanhidayt0.workers.dev/ws`)
+- **ICE**: STUN Cloudflare selalu; TURN Cloudflare Realtime bila secret
+  `TURN_KEY_ID` + `TURN_KEY_API_TOKEN` dipasang di Worker (lihat
+  `signaling/README.md`)
 - **APK universal**: `armeabi-v7a` (32-bit, Infinix SMART 9) + `arm64-v8a`,
   dibangun GitHub Actions
 
@@ -28,6 +32,7 @@ tanpa emoji. Package Android: `web.id.tofulabs.omegles`.
 
 ```bash
 flutter pub get
+dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
 flutter build apk --release --target-platform android-arm,android-arm64
@@ -35,10 +40,10 @@ flutter build apk --release --target-platform android-arm,android-arm64
 
 ## Batasan jujur
 
-- Signaling masih HTTP/WS polos di VPS (cleartext diizinkan di manifest).
-  Setelah Worker Cloudflare ter-deploy, ganti endpoint di
-  `lib/core/config.dart` ke `wss://`/`https://` dan matikan cleartext.
-- TURN belum aktif — sebagian NAT ketat bisa gagal tersambung.
+- Worker signaling harus ter-deploy dulu ke akun Cloudflare Dadan
+  (`signaling/README.md`); sebelum itu app belum bisa matchmaking.
+- TURN aktif setelah TURN key Cloudflare Realtime dipasang sebagai
+  secret Worker; sebelum itu STUN saja, NAT ketat bisa gagal.
 - Report baru dicatat log signaling, belum ada moderasi/blokir persisten,
   belum ada login/verifikasi umur. Jangan rilis publik sebelum itu ada.
 - iOS belum ada.

@@ -1,6 +1,10 @@
-/// Domain layer: model sesi video chat murni, tanpa UI/platform.
-/// Protokol signaling sama persis dengan server lama (match.mjs).
+/// Domain layer: model sesi video chat murni (Freezed), tanpa UI/platform.
+/// Protokol signaling sama persis dengan server (signaling/match.mjs).
 library;
+
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'session.freezed.dart';
 
 enum SessionStatus { idle, searching, connected, error }
 
@@ -55,32 +59,16 @@ String countryName(String? code) {
   return normalized;
 }
 
-class Filters {
-  const Filters({
-    this.country = 'ID',
-    this.gender = SelfGender.male,
-    this.wantCountry = 'ANY',
-    this.wantGender = WantGender.any,
-  });
+@freezed
+abstract class Filters with _$Filters {
+  const factory Filters({
+    @Default('ID') String country,
+    @Default(SelfGender.male) SelfGender gender,
+    @Default('ANY') String wantCountry,
+    @Default(WantGender.any) WantGender wantGender,
+  }) = _Filters;
 
-  final String country;
-  final SelfGender gender;
-  final String wantCountry;
-  final WantGender wantGender;
-
-  Filters copyWith({
-    String? country,
-    SelfGender? gender,
-    String? wantCountry,
-    WantGender? wantGender,
-  }) {
-    return Filters(
-      country: country ?? this.country,
-      gender: gender ?? this.gender,
-      wantCountry: wantCountry ?? this.wantCountry,
-      wantGender: wantGender ?? this.wantGender,
-    );
-  }
+  const Filters._();
 
   /// Payload `join` sesuai protokol server.
   Map<String, dynamic> toJoinMessage() => {
@@ -91,14 +79,17 @@ class Filters {
         'wantGender': wantGender.name,
       };
 
-  String get summary =>
-      '${countryName(wantCountry)} · Cari ${wantGender.label}';
+  String get summary => '${countryName(wantCountry)} · Cari ${wantGender.label}';
 }
 
-class Peer {
-  const Peer({required this.countryCode, this.gender});
-  final String countryCode;
-  final SelfGender? gender;
+@freezed
+abstract class Peer with _$Peer {
+  const factory Peer({
+    required String countryCode,
+    SelfGender? gender,
+  }) = _Peer;
+
+  const Peer._();
 
   String get label {
     final name = countryName(countryCode);
@@ -106,15 +97,37 @@ class Peer {
   }
 }
 
-class ChatMessage {
-  const ChatMessage({
-    required this.text,
-    required this.fromMe,
-    required this.at,
-  });
-  final String text;
-  final bool fromMe;
-  final DateTime at;
+@freezed
+abstract class ChatMessage with _$ChatMessage {
+  const factory ChatMessage({
+    required String text,
+    required bool fromMe,
+    required DateTime at,
+  }) = _ChatMessage;
+}
+
+/// State UI sesi, dipegang Riverpod Notifier.
+@freezed
+abstract class VideoChatState with _$VideoChatState {
+  const factory VideoChatState({
+    @Default(SessionStatus.idle) SessionStatus status,
+    @Default(Filters()) Filters filters,
+    Peer? peer,
+    int? online,
+    String? errorMessage,
+    String? notice,
+    @Default(true) bool micOn,
+    @Default(true) bool cameraOn,
+    @Default(false) bool chatOpen,
+    @Default(0) int unreadChat,
+    @Default(<ChatMessage>[]) List<ChatMessage> messages,
+    @Default(false) bool hasLocalPreview,
+  }) = _VideoChatState;
+
+  const VideoChatState._();
+
+  bool get isBusy =>
+      status == SessionStatus.searching || status == SessionStatus.connected;
 }
 
 const reportReasons = <String>[

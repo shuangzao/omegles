@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../../core/config.dart';
@@ -56,14 +56,18 @@ class SignalingClient {
 
   /// ICE servers dari server (STUN Cloudflare + TURN bila terkonfigurasi).
   /// Gagal ambil = fallback STUN saja, bukan error fatal.
+  static final _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 8),
+    ),
+  );
+
   static Future<List<Map<String, dynamic>>> fetchIceServers() async {
     try {
-      final response = await http
-          .get(Uri.parse(AppConfig.iceUrl))
-          .timeout(const Duration(seconds: 8));
-      if (response.statusCode == 200) {
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        final servers = body['iceServers'];
+      final response = await _dio.get<Map<String, dynamic>>(AppConfig.iceUrl);
+      if (response.statusCode == 200 && response.data != null) {
+        final servers = response.data!['iceServers'];
         if (servers is List && servers.isNotEmpty) {
           return servers
               .whereType<Map<String, dynamic>>()

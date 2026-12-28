@@ -1,11 +1,12 @@
-/// Endpoint signaling/matchmaking.
+/// Endpoint signaling/matchmaking — full Cloudflare, tanpa VPS.
 ///
-/// Server Node di VPS Dadan (protokol identik dengan Cloudflare Worker +
-/// Durable Object di repo lama `ometv-lynx/signaling/`). Setelah Worker
-/// ter-deploy ke akun Cloudflare Dadan, ganti ke `wss://.../ws` dan
-/// `https://.../ice`, lalu matikan cleartext di AndroidManifest.
+/// Worker `omegles-signaling` (folder `signaling/`) di akun Cloudflare
+/// Dadan: WebSocket signaling + Durable Object matchmaking, dan `/ice`
+/// untuk STUN/TURN Cloudflare Realtime.
 abstract final class AppConfig {
-  static const signalingUrl = 'ws://109.123.235.168:30043/omeclone-ws';
-  static const iceUrl = 'http://109.123.235.168:30043/omeclone-ice';
+  static const signalingUrl =
+      'wss://omegles-signaling.dadanhidayt0.workers.dev/ws';
+  static const iceUrl =
+      'https://omegles-signaling.dadanhidayt0.workers.dev/ice';
   static const fallbackStun = 'stun:stun.cloudflare.com:3478';
 }
