@@ -386,15 +386,15 @@ class VideoChatController extends ChangeNotifier {
     _disposed = true;
     _wantSession = false;
     _signaling.disconnect();
-    unawaited(_closePeerConnection());
-    for (final track in _localStream?.getTracks() ?? []) {
-      unawaited(track.stop());
-    }
     unawaited(() async {
+      await _closePeerConnection();
+      for (final track in _localStream?.getTracks() ?? []) {
+        await track.stop();
+      }
       await _localStream?.dispose();
+      await localRenderer.dispose();
+      await remoteRenderer.dispose();
     }());
-    unawaited(localRenderer.dispose());
-    unawaited(remoteRenderer.dispose());
     super.dispose();
   }
 }
