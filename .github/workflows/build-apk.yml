@@ -1,0 +1,45 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # android/ tidak di-commit (template tergantung versi Flutter);
+      # generate lalu patch label/izin/cleartext/minSdk.
+      # --org + --project-name => applicationId web.id.tofulabs.omegles
+      - name: Generate Android host
+        run: |
+          flutter create --platforms=android --org web.id.tofulabs --project-name omegles /tmp/gen
+          cp -r /tmp/gen/android ./android
+          python3 scripts/patch_android.py
+          grep -o 'applicationId = "[^"]*"' android/app/build.gradle.kts
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      # Universal: armeabi-v7a (32-bit, Infinix SMART 9) + arm64-v8a.
+      - name: Build universal APK
+        run: flutter build apk --release --target-platform android-arm,android-arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omegles-universal-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
