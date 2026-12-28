@@ -390,7 +390,9 @@ class VideoChatController extends ChangeNotifier {
     for (final track in _localStream?.getTracks() ?? []) {
       unawaited(track.stop());
     }
-    unawaited(_localStream?.dispose() ?? Future.value());
+    unawaited(() async {
+      await _localStream?.dispose();
+    }());
     unawaited(localRenderer.dispose());
     unawaited(remoteRenderer.dispose());
     super.dispose();
