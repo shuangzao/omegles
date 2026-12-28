@@ -49,6 +49,13 @@ def patch_manifest() -> None:
 def patch_gradle() -> None:
     text = APP_GRADLE.read_text()
     text = text.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
+    if "abiFilters" not in text:
+        # Universal HP saja (32-bit + 64-bit), buang x86_64 emulator.
+        text = text.replace(
+            "minSdk = 24",
+            'minSdk = 24\n        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }',
+            1,
+        )
     APP_GRADLE.write_text(text)
 
 
