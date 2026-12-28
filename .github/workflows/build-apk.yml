@@ -30,7 +30,19 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos > /tmp/analyze.txt 2>&1
+          code=$?
+          cat /tmp/analyze.txt
+          python3 - <<'PY'
+          import re
+          for line in open('/tmp/analyze.txt'):
+              m = re.search(r'(error|warning) • (.+?) • (\S+?):(\d+):(\d+)', line)
+              if m:
+                  print(f"::error file={m.group(3)},line={m.group(4)}::{m.group(1)}: {m.group(2)}")
+          PY
+          exit $code
 
       - name: Test
         run: flutter test

@@ -251,11 +251,13 @@ class VideoChatController extends ChangeNotifier {
 
   Future<void> _onMatched(Map<String, dynamic> message) async {
     final peerInfo = message['peer'] as Map<String, dynamic>?;
+    SelfGender? peerGender;
+    for (final gender in SelfGender.values) {
+      if (gender.name == peerInfo?['gender']) peerGender = gender;
+    }
     peer = Peer(
       countryCode: (peerInfo?['country'] as String?) ?? '',
-      gender: SelfGender.values
-          .where((g) => g.name == peerInfo?['gender'])
-          .firstOrNull,
+      gender: peerGender,
     );
     status = SessionStatus.connected;
     messages.clear();
